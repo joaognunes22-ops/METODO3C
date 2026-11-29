@@ -1,0 +1,22 @@
+# Push-in lento e suave sobre a foto original (sem IA: só reenquadramento com reamostragem Lanczos sub-pixel)
+import sys, math, subprocess
+from PIL import Image
+src = Image.open(sys.argv[1]).convert('RGB'); out = sys.argv[2]
+W, H = src.size; OW, OH, FPS, DUR = 1080, 1920, 30, 8.0
+Z1 = 1.16                     # aproximação final de 16% (sutil)
+C0 = (W / 2, H / 2); C1 = (432, 805)   # centro da capa do celular
+N = int(FPS * DUR)
+p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{OW}x{OH}', '-r', str(FPS), '-i', '-',
+    '-vf', 'unsharp=5:5:0.35:5:5:0,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '12', '-profile:v', 'high', '-level', '4.2',
+    '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+for i in range(N):
+    u = i / (N - 1)
+    e = 0.5 - 0.5 * math.cos(math.pi * u)          # começa e termina macio
+    e = 0.35 * u + 0.65 * e                         # nunca fica parado: movimento contínuo
+    z = 1 + (Z1 - 1) * e
+    cw, ch = W / z, H / z
+    cx = C0[0] + (C1[0] - C0[0]) * e; cy = C0[1] + (C1[1] - C0[1]) * e
+    cx = min(max(cx, cw / 2), W - cw / 2); cy = min(max(cy, ch / 2), H - ch / 2)
+    fr = src.resize((OW, OH), Image.LANCZOS, box=(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2))
+    p.stdin.write(fr.tobytes())
+p.stdin.close(); p.wait(); print('ok', N)
